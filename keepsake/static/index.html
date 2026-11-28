@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Keepsake</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a href="#" class="brand" id="home-link"><img src="logo.svg" alt="">Keepsake</a>
+  <span class="version" id="version"></span>
+</header>
+
+<main>
+  <noscript><p class="notice">Keepsake needs JavaScript turned on in your browser.</p></noscript>
+
+  <!-- Shown when yt-dlp is missing -->
+  <section class="notice setup" id="setup" hidden>
+    <h2>One thing first</h2>
+    <p>Keepsake uses <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener">yt-dlp</a> to read playlists. It's free and open source, and Keepsake can download it for you.</p>
+    <button class="primary" id="get-ytdlp">Get yt-dlp</button>
+    <p class="error" id="setup-error" hidden></p>
+  </section>
+
+  <!-- Home: list of playlists -->
+  <section id="home">
+    <form class="add" id="add-form">
+      <input type="url" id="add-url" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" required>
+      <button class="primary" type="submit" id="add-button">Add playlist</button>
+    </form>
+    <p class="hint" id="add-status"></p>
+    <p class="error" id="add-error" hidden></p>
+
+    <div class="empty-state" id="empty" hidden>
+      <h2>Keep your playlists safe</h2>
+      <p>Add a playlist and Keepsake remembers every video in it. When a video is deleted or goes private later, you'll still know what it was, and you can look for copies.</p>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <!-- One playlist -->
+  <section id="detail" hidden>
+    <a href="#" class="back" id="back">&larr; All playlists</a>
+    <div class="detail-head">
+      <div>
+        <h1 id="d-title"></h1>
+        <p class="muted" id="d-meta"></p>
+      </div>
+      <div class="actions">
+        <button id="d-check">Check now</button>
+        <button class="primary" id="d-save">Save available videos</button>
+      </div>
+    </div>
+    <p class="error" id="d-error" hidden></p>
+
+    <div class="panel" id="save-panel" hidden>
+      <h2>Save available videos</h2>
+      <p class="muted">Videos are saved in the best quality available, each with its details (.info.json) and thumbnail. Videos you saved before are skipped.</p>
+      <label for="save-folder">Save into this folder (a subfolder with the playlist's name is created inside it)</label>
+      <div class="row">
+        <input type="text" id="save-folder" spellcheck="false">
+        <button class="primary" id="save-start">Start</button>
+        <button id="save-cancel">Cancel</button>
+      </div>
+      <p class="hint" id="save-quality"></p>
+    </div>
+
+    <div class="panel" id="job-panel" hidden>
+      <h2 id="job-title">Saving videos</h2>
+      <p id="job-text"></p>
+      <div class="bar"><div class="bar-fill" id="job-bar"></div></div>
+      <div class="row" id="job-done-actions" hidden>
+        <button id="job-open">Open folder</button>
+        <button id="job-close">Close</button>
+      </div>
+      <ul class="failures" id="job-failures"></ul>
+    </div>
+
+    <div class="filters" id="filters">
+      <button data-filter="all" class="active">All</button>
+      <button data-filter="gone">Gone</button>
+      <button data-filter="available">Available</button>
+    </div>
+    <div class="table-wrap">
+      <table class="videos">
+        <thead><tr><th class="c-status">Status</th><th>Video</th><th class="c-actions"></th></tr></thead>
+        <tbody id="d-videos"></tbody>
+      </table>
+    </div>
+    <p class="muted center" id="d-empty" hidden>Nothing to show here.</p>
+    <p class="danger-zone"><button class="link danger" id="d-remove">Remove this playlist from Keepsake</button></p>
+  </section>
+</main>
+
+<footer class="bottom">
+  <span id="tools-line"></span>
+  <button class="link" id="update-ytdlp" hidden>Update yt-dlp</button>
+  <span id="update-status"></span>
+</footer>
+</body>
+</html>
