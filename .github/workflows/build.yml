@@ -35,7 +35,7 @@ jobs:
 
       - name: Build
         run: |
-          python -m pip install pyinstaller
+          python -m pip install pyinstaller certifi
           if [ "$RUNNER_OS" = "Windows" ]; then
             pyinstaller --onefile --name Keepsake --icon assets/keepsake.ico --add-data "keepsake/static;keepsake/static" keepsake_launcher.py
           else

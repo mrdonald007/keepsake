@@ -3,6 +3,7 @@
 import os
 import platform
 import shutil
+import ssl
 import subprocess
 import sys
 import urllib.request
@@ -64,12 +65,27 @@ def status():
     }
 
 
+def _ssl_context():
+    """Trusted certificates for secure downloads. The packaged app can't always find the
+    computer's own (a known problem on macOS), so use the bundled certifi list or a known location."""
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except (ImportError, OSError):
+        for path in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
+            if os.path.exists(path):
+                ctx.load_verify_locations(path)
+                break
+    return ctx
+
+
 def install_ytdlp():
     """Download the official yt-dlp into Keepsake's data folder."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     target = DATA_DIR / YTDLP_NAME
     tmp = target.with_suffix(".part")
-    with urllib.request.urlopen(YTDLP_DOWNLOAD, timeout=120) as r, open(tmp, "wb") as f:
+    with urllib.request.urlopen(YTDLP_DOWNLOAD, timeout=120, context=_ssl_context()) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f)
     tmp.replace(target)
     if not IS_WINDOWS:
