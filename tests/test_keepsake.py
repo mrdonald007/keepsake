@@ -122,7 +122,10 @@ class KeepsakeTests(unittest.TestCase):
         self.assertEqual(sorted(sums), sorted(p.name for p in saved))
 
         # audio is remembered separately from video, so it can still be saved
-        job3 = wait(downloads.start_save(f"https://www.youtube.com/playlist?list={LIST}", folder, quality="audio"))
+        from unittest import mock
+        from keepsake import tools
+        with mock.patch.object(tools, "find", lambda name: "/tools/ffmpeg" if name == "ffmpeg" else None):
+            job3 = wait(downloads.start_save(f"https://www.youtube.com/playlist?list={LIST}", folder, quality="audio"))
         self.assertEqual(job3["done"], 2)
         self.assertEqual(len(list(Path(job["folder"]).glob("*.mp3"))), 2)
 
