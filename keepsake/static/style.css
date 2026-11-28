@@ -23,9 +23,9 @@ a:hover { text-decoration: underline; }
 
 header.top, main, footer.bottom { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
 header.top { display: flex; align-items: center; justify-content: space-between; padding-top: 24px; padding-bottom: 8px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: var(--text); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 400; font-size: 24px; letter-spacing: -0.01em; color: var(--text); }
 .brand:hover { text-decoration: none; }
-.brand img { width: 30px; height: 30px; }
+.brand img { width: 32px; height: 32px; }
 .version, .muted, .hint { color: var(--muted); }
 .version { font-size: 13px; }
 .hint { font-size: 14px; margin: 8px 0 0; min-height: 1.5em; }
@@ -53,14 +53,19 @@ label { display: block; font-size: 14px; margin: 10px 0 6px; }
 .empty-state { padding: 28px; text-align: center; margin-top: 18px; }
 .empty-state p { color: var(--muted); max-width: 520px; margin: 0 auto; }
 
-.add { display: flex; gap: 10px; margin-top: 16px; }
-.add input { flex: 1; }
+.save { display: flex; gap: 10px; margin-top: 16px; }
+.save input { flex: 1; font-size: 16px; padding: 12px 14px; }
+.save select { flex: none; }
+.save button { padding-left: 22px; padding-right: 22px; }
+.where { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+.where .sep { margin: 0 6px; }
+.where button.link { font-size: 14px; }
+.section-title { font-size: 16px; font-weight: 600; margin: 34px 0 0; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row input { flex: 1; min-width: 240px; }
 .panel > input, .panel > select { width: 100%; box-sizing: border-box; }
 .panel > .row { margin-top: 14px; }
 .panel .hint:empty { display: none; }
-.more { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 
 .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin-top: 12px; }
 .card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
@@ -111,7 +116,9 @@ footer.bottom { padding-top: 30px; padding-bottom: 30px; color: var(--muted); fo
 footer.bottom button.link { font-size: 13px; }
 
 @media (max-width: 640px) {
-  .add { flex-direction: column; }
+  .save { flex-wrap: wrap; }
+  .save input { flex: 1 1 100%; }
+  .save select, .save button { flex: 1; }
   /* each video becomes a stacked block: status, title, buttons */
   .videos thead { display: none; }
   .videos tbody tr { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }

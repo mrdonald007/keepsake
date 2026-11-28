@@ -18,54 +18,58 @@
 <main>
   <noscript><p class="notice">Keepsake needs JavaScript turned on in your browser.</p></noscript>
 
-  <!-- Shown when yt-dlp is missing -->
+  <!-- First start: get the tools -->
   <section class="notice setup" id="setup" hidden>
-    <h2>One thing first</h2>
-    <p>Keepsake uses <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener">yt-dlp</a> to read playlists. It's free and open source, and Keepsake can download it for you.</p>
-    <button class="primary" id="get-ytdlp">Get yt-dlp</button>
-    <p class="error" id="setup-error" hidden></p>
+    <h2 id="setup-title">Set up Keepsake</h2>
+    <p id="setup-text">Keepsake uses three free tools to save videos: <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener">yt-dlp</a>, <a href="https://ffmpeg.org" target="_blank" rel="noopener">ffmpeg</a> and <a href="https://deno.com" target="_blank" rel="noopener">Deno</a>. It downloads them once into its own folder (about 200 MB). Nothing else is installed on your computer.</p>
+    <button class="primary" id="setup-start">Set up</button>
+    <div id="setup-progress" hidden>
+      <p class="muted" id="setup-status"></p>
+      <div class="bar"><div class="bar-fill" id="setup-bar"></div></div>
+    </div>
+    <ul class="failures" id="setup-errors"></ul>
   </section>
 
-  <!-- Progress of a save or an archive check (home and playlist pages) -->
+  <!-- Progress of a save or an archive check -->
   <div class="panel" id="job-panel" hidden>
     <h2 id="job-title">Saving videos</h2>
     <p id="job-text"></p>
     <div class="bar"><div class="bar-fill" id="job-bar"></div></div>
     <div class="row" id="job-done-actions" hidden>
       <button id="job-open">Open folder</button>
+      <button id="job-playlist" hidden>See playlist</button>
       <button id="job-close">Close</button>
     </div>
     <ul class="failures" id="job-failures"></ul>
   </div>
 
-  <!-- Home: list of playlists -->
+  <!-- Home -->
   <section id="home">
-    <form class="add" id="add-form">
-      <input type="url" id="add-url" placeholder="Paste a YouTube playlist link to keep track of" aria-label="YouTube playlist link" required>
-      <button class="primary" type="submit" id="add-button">Add playlist</button>
+    <form class="save" id="save-form">
+      <input type="text" id="save-url" placeholder="Paste a link to a video, playlist or channel" aria-label="Link to save" spellcheck="false" autocomplete="off" required>
+      <select id="save-quality" aria-label="Quality"></select>
+      <button class="primary" type="submit" id="save-button">Download</button>
     </form>
-    <p class="hint" id="add-status"></p>
-    <p class="error" id="add-error" hidden></p>
-    <div class="more" id="more">
-      <button id="open-link">Save a link</button>
-      <button id="open-verify">Check my archive</button>
-    </div>
+    <p class="where">
+      <span id="where-text"></span>
+      <button class="link" id="open-settings">Change</button>
+      <span class="sep">·</span>
+      <button class="link" id="open-verify">Check my archive</button>
+    </p>
+    <p class="error" id="save-error" hidden></p>
 
-    <div class="panel" id="link-panel" hidden>
-      <h2>Save a link</h2>
-      <p class="muted">Paste a link to a video, a channel or a playlist, on YouTube or <a href="https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md" target="_blank" rel="noopener">any site yt-dlp supports</a>. Keepsake saves it once; it doesn't keep track of it like the playlists below.</p>
-      <label for="link-url">Link</label>
-      <input type="url" id="link-url" placeholder="https://" spellcheck="false">
-      <label for="link-folder">Save into this folder</label>
-      <input type="text" id="link-folder" spellcheck="false">
-      <label for="link-naming">How to arrange the files</label>
-      <select id="link-naming" class="naming"></select>
+    <div class="panel" id="settings-panel" hidden>
+      <h2>Where to save</h2>
+      <label for="set-folder">Folder</label>
+      <input type="text" id="set-folder" spellcheck="false">
+      <label for="set-naming">How to arrange the files</label>
+      <select id="set-naming"></select>
+      <p class="hint">Playlists always get a folder of their own, named after the playlist.</p>
       <div class="row">
-        <button class="primary" id="link-start">Start</button>
-        <button id="link-cancel">Cancel</button>
+        <button class="primary" id="settings-save">Save</button>
+        <button id="settings-cancel">Cancel</button>
       </div>
-      <p class="hint quality"></p>
-      <p class="error" id="link-error" hidden></p>
+      <p class="error" id="settings-error" hidden></p>
     </div>
 
     <div class="panel" id="verify-panel" hidden>
@@ -80,41 +84,27 @@
       <p class="error" id="verify-error" hidden></p>
     </div>
 
+    <h2 class="section-title">Your playlists</h2>
     <div class="empty-state" id="empty" hidden>
-      <h2>Keep your playlists safe</h2>
-      <p>Add a playlist and Keepsake remembers every video in it. When a video is deleted or goes private later, you'll still know what it was, and you can look for copies.</p>
+      <p>Playlists you download appear here. Keepsake remembers every video in them, so if one is deleted or goes private later, you still know what it was. Click <b>Update</b> to save new videos.</p>
     </div>
     <div class="cards" id="cards"></div>
   </section>
 
   <!-- One playlist -->
   <section id="detail" hidden>
-    <a href="#" class="back" id="back">&larr; All playlists</a>
+    <a href="#" class="back" id="back">&larr; Back</a>
     <div class="detail-head">
       <div>
         <h1 id="d-title"></h1>
         <p class="muted" id="d-meta"></p>
       </div>
       <div class="actions">
-        <button id="d-check">Check now</button>
-        <button class="primary" id="d-save">Save available videos</button>
+        <button id="d-check" title="See what changed, without saving anything">Check only</button>
+        <button class="primary" id="d-update">Update</button>
       </div>
     </div>
     <p class="error" id="d-error" hidden></p>
-
-    <div class="panel" id="save-panel" hidden>
-      <h2>Save available videos</h2>
-      <p class="muted">Videos are saved in the best quality available, each with its details (.info.json), thumbnail and a fingerprint for checking it later. Videos you saved before are skipped.</p>
-      <label for="save-folder">Save into this folder (a subfolder with the playlist's name is created inside it)</label>
-      <input type="text" id="save-folder" spellcheck="false">
-      <label for="save-naming">How to arrange the files</label>
-      <select id="save-naming" class="naming"></select>
-      <div class="row">
-        <button class="primary" id="save-start">Start</button>
-        <button id="save-cancel">Cancel</button>
-      </div>
-      <p class="hint quality"></p>
-    </div>
 
     <div class="filters" id="filters">
       <button data-filter="all" class="active">All</button>
@@ -128,7 +118,7 @@
       </table>
     </div>
     <p class="muted center" id="d-empty" hidden>Nothing to show here.</p>
-    <p class="danger-zone"><button class="link danger" id="d-remove">Remove this playlist from Keepsake</button></p>
+    <p class="danger-zone"><button class="link danger" id="d-remove">Stop keeping track of this playlist</button></p>
   </section>
 </main>
 

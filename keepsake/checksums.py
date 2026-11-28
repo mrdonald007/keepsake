@@ -63,14 +63,16 @@ VIDEO_ID = re.compile(r"\[([A-Za-z0-9_-]+)\]\.[^.\\/]+$")
 def forget_downloads(paths):
     """Let damaged or missing videos be saved again: take them off yt-dlp's 'already saved' list."""
     ids = {m.group(1) for m in (VIDEO_ID.search(p) for p in paths) if m}
-    archive = store.DATA_DIR / "downloaded.txt"
-    if not ids or not archive.exists():
+    if not ids:
         return
     with _lock:
-        lines = archive.read_text(encoding="utf-8").splitlines()
-        kept = [line for line in lines if not line.split() or line.split()[-1] not in ids]
-        if len(kept) != len(lines):
-            archive.write_text("".join(l + "\n" for l in kept), encoding="utf-8")
+        for archive in (store.DATA_DIR / "downloaded.txt", store.DATA_DIR / "downloaded-audio.txt"):
+            if not archive.exists():
+                continue
+            lines = archive.read_text(encoding="utf-8").splitlines()
+            kept = [line for line in lines if not line.split() or line.split()[-1] not in ids]
+            if len(kept) != len(lines):
+                archive.write_text("".join(l + "\n" for l in kept), encoding="utf-8")
 
 
 def start_verify(folder):

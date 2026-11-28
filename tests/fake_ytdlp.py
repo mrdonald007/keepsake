@@ -66,7 +66,8 @@ if "-P" in args:
         for pct in ("10.0%", "55.5%", "100.0%"):
             print(f"KEEPSAKE_PROGRESS {vid} {pct}", flush=True)
             time.sleep(float(os.environ.get("FAKE_YTDLP_DELAY", "0")))
-        video = folder / f"{sub}2013-01-01_Uploader_{title} [{vid}].mp4"
+        ext = "mp3" if "-x" in args else "mp4"
+        video = folder / f"{sub}2013-01-01_Uploader_{title} [{vid}].{ext}"
         video.parent.mkdir(parents=True, exist_ok=True)
         video.write_bytes(f"fake video {vid}".encode())
         video.with_suffix(".info.json").write_text("{}")

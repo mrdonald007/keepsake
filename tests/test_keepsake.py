@@ -87,7 +87,7 @@ class KeepsakeTests(unittest.TestCase):
     def test_3_unknown_title_when_already_deleted(self):
         other = "PLtest0000000002"
         state = json.loads((TMP / "state.json").read_text())
-        state["playlists"][other] = {"id": other, "title": "Old favourites", "entries": [entry("vid00000009", "[Deleted video]")]}
+        state["playlists"][other] = {"id": other, "title": "Old favorites", "entries": [entry("vid00000009", "[Deleted video]")]}
         (TMP / "state.json").write_text(json.dumps(state))
         p = playlists.add(other)
         self.assertEqual(p["videos"]["vid00000009"]["status"], "deleted")
@@ -100,49 +100,113 @@ class KeepsakeTests(unittest.TestCase):
             playlists.add("PLdoesnotexist0001")
         self.assertIn("does not exist", str(ctx.exception))
 
-    def test_5_downloads(self):
+    def test_5_pasting_a_playlist_saves_and_remembers_it(self):
         set_state([entry("vid00000001", "Easy pasta recipe"), entry("vid00000005", "Travel vlog"),
                    entry("vid00000006", "Guitar lesson")], fail=["vid00000005"])
-        p = playlists.check(LIST)
         folder = TMP / "videos"
-        job = downloads.start_playlist(p, folder)
-        for _ in range(100):
-            if job["state"] != "running":
-                break
-            time.sleep(0.05)
+        job = wait(downloads.start_save(f"https://www.youtube.com/playlist?list={LIST}", folder))
         self.assertEqual(job["state"], "finished")
-        self.assertEqual(job["done"], 2)
-        self.assertEqual(len(job["failed"]), 1)
+        self.assertEqual((job["total"], job["done"], len(job["failed"])), (3, 2, 1))
         saved = list(Path(job["folder"]).glob("*.mp4"))
         self.assertEqual(len(saved), 2)
         self.assertEqual(Path(job["folder"]).name, "Saved for later")
+        self.assertEqual(job["playlist"], LIST)
+        self.assertIsNotNone(store.load_playlist(LIST))  # it's remembered
 
-        # second run: everything that succeeded is skipped
-        job2 = downloads.start_playlist(p, folder)
-        for _ in range(100):
-            if job2["state"] != "running":
-                break
-            time.sleep(0.05)
+        # updating later: everything that succeeded is skipped
+        job2 = wait(downloads.start_save(f"https://www.youtube.com/playlist?list={LIST}", folder))
         self.assertEqual((job2["done"], job2["skipped"], len(job2["failed"])), (0, 2, 1))
 
         # every saved video got a checksum
         sums = checksums.read(Path(job["folder"]) / "SHA256SUMS.txt")
         self.assertEqual(sorted(sums), sorted(p.name for p in saved))
 
+        # audio is remembered separately from video, so it can still be saved
+        job3 = wait(downloads.start_save(f"https://www.youtube.com/playlist?list={LIST}", folder, quality="audio"))
+        self.assertEqual(job3["done"], 2)
+        self.assertEqual(len(list(Path(job["folder"]).glob("*.mp3"))), 2)
+
+    def test_5b_which_links_are_playlists(self):
+        self.assertEqual(downloads.playlist_id_of(f"https://www.youtube.com/playlist?list={LIST}"), LIST)
+        self.assertIsNone(downloads.playlist_id_of(f"https://www.youtube.com/watch?v=abc&list={LIST}"))
+        self.assertIsNone(downloads.playlist_id_of("https://www.youtube.com/watch?v=abc"))
+        self.assertIsNone(downloads.playlist_id_of("https://vimeo.com/123?list=x"))
+        self.assertTrue(downloads.is_video_in_playlist(f"https://www.youtube.com/watch?v=abc&list={LIST}"))
+        self.assertFalse(downloads.is_video_in_playlist("https://www.youtube.com/watch?v=abc"))
+
+    def test_5c_quality_choices(self):
+        self.assertEqual(downloads.format_args("1080", True)[1], "bv*[height<=1080]+ba/b[height<=1080]/b")
+        self.assertEqual(downloads.format_args("best", True)[1], "bv*+ba/b/b")
+        self.assertIn("mp3", downloads.format_args("audio", True))
+        self.assertEqual(downloads.format_args("720", False), ["-f", "b[height<=720]/b"])
+        self.assertEqual(downloads.format_args("nonsense", True), downloads.format_args("best", True))
+
+    def test_6_right_tools_for_each_system(self):
+        from keepsake import tools
+        self.assertEqual(tools.ytdlp_asset("win32", "AMD64"), "yt-dlp.exe")
+        self.assertEqual(tools.ytdlp_asset("win32", "ARM64"), "yt-dlp_arm64.exe")
+        self.assertEqual(tools.ytdlp_asset("darwin", "arm64"), "yt-dlp_macos")
+        self.assertEqual(tools.ytdlp_asset("darwin", "x86_64"), "yt-dlp_macos")
+        self.assertEqual(tools.ytdlp_asset("linux", "x86_64"), "yt-dlp_linux")
+        self.assertEqual(tools.ytdlp_asset("linux", "aarch64"), "yt-dlp_linux_aarch64")
+        for system in ("win32", "darwin", "linux"):
+            for machine in ("x86_64", "arm64"):
+                sources = tools.tool_sources(system, machine)
+                self.assertEqual(sorted(sources), ["deno", "ffmpeg", "yt-dlp"])
+                for url, _ in sum(sources.values(), []):
+                    self.assertTrue(url.startswith("https://"))
+        mac = tools.tool_sources("darwin", "arm64")
+        self.assertIn("/macos/arm64/", mac["ffmpeg"][0][0])
+        self.assertTrue(mac["deno"][0][0].endswith("aarch64-apple-darwin.zip"))
+        self.assertEqual(tools.tool_sources("win32", "AMD64")["ffmpeg"][0][1], ["ffmpeg.exe", "ffprobe.exe"])
+
+    def test_6b_taking_tools_out_of_downloads(self):
+        import io
+        import tarfile
+        import zipfile
+        from keepsake import tools
+        dest = TMP / "tools-test"
+        dest.mkdir()
+        with zipfile.ZipFile(TMP / "t.zip", "w") as z:
+            z.writestr("ffmpeg-build/bin/ffmpeg.exe", b"ff")
+            z.writestr("ffmpeg-build/bin/ffprobe.exe", b"fp")
+            z.writestr("ffmpeg-build/doc/readme.txt", b"x")
+        tools.extract(TMP / "t.zip", ["ffmpeg.exe", "ffprobe.exe"], dest)
+        self.assertEqual((dest / "ffprobe.exe").read_bytes(), b"fp")
+        with tarfile.open(TMP / "t.tar.xz", "w:xz") as t:
+            info = tarfile.TarInfo("build/bin/ffmpeg")
+            info.size = 2
+            t.addfile(info, io.BytesIO(b"lx"))
+        tools.extract(TMP / "t.tar.xz", ["ffmpeg"], dest)
+        self.assertEqual((dest / "ffmpeg").read_bytes(), b"lx")
+        with self.assertRaises(RuntimeError):
+            tools.extract(TMP / "t.zip", ["deno.exe"], dest)
+
+    def test_7_unsafe_ids_rejected(self):
+        with self.assertRaises(ValueError):
+            store.playlist_path("../../etc/passwd")
+
     def test_8_save_any_link_with_naming(self):
         channel = "https://example.com/@somechannel/videos"
         set_state([], links={channel: {"title": "Some channel", "entries": ["chv00000001", "chv00000002"]}},
                   titles={"chv00000001": "First upload", "chv00000002": "Second upload"})
         folder = TMP / "links"
-        job = wait(downloads.start_link(channel, folder, "uploader"))
+        job = wait(downloads.start_save(channel, folder, "uploader"))
         self.assertEqual((job["state"], job["total"], job["done"]), ("finished", 2, 2))
         saved = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.mp4"))
         self.assertEqual(saved, ["Uploader/2013-01-01_Uploader_First upload [chv00000001].mp4",
                                  "Uploader/2013-01-01_Uploader_Second upload [chv00000002].mp4"])
         self.assertEqual(sorted(checksums.read(folder / "SHA256SUMS.txt")), saved)
         with self.assertRaises(ValueError):
-            downloads.start_link("not a link", folder)
-        bad = wait(downloads.start_link("https://example.com/nothing-here", folder))
+            downloads.start_save("not a link", folder)
+
+        # a video playing inside a playlist: just that video
+        video = "https://www.youtube.com/watch?v=one00000001&list=PLsomething"
+        set_state([], links={video: {"id": "one00000001"}}, titles={"one00000001": "Just this one"})
+        single = wait(downloads.start_save(video, TMP / "single"))
+        self.assertEqual((single["total"], single["done"]), (1, 1))
+
+        bad = wait(downloads.start_save("https://example.com/nothing-here", folder))
         self.assertTrue(bad["failed"])
 
     def test_9_check_archive_finds_damage(self):
@@ -163,19 +227,6 @@ class KeepsakeTests(unittest.TestCase):
         self.assertIn("vid00000001", archive)
         with self.assertRaises(ValueError):
             checksums.start_verify(TMP / "data")  # no checksums there
-
-    def test_6_right_ytdlp_for_each_system(self):
-        from keepsake import tools
-        self.assertEqual(tools.ytdlp_asset("win32", "AMD64"), "yt-dlp.exe")
-        self.assertEqual(tools.ytdlp_asset("win32", "ARM64"), "yt-dlp_arm64.exe")
-        self.assertEqual(tools.ytdlp_asset("darwin", "arm64"), "yt-dlp_macos")
-        self.assertEqual(tools.ytdlp_asset("darwin", "x86_64"), "yt-dlp_macos")
-        self.assertEqual(tools.ytdlp_asset("linux", "x86_64"), "yt-dlp_linux")
-        self.assertEqual(tools.ytdlp_asset("linux", "aarch64"), "yt-dlp_linux_aarch64")
-
-    def test_7_unsafe_ids_rejected(self):
-        with self.assertRaises(ValueError):
-            store.playlist_path("../../etc/passwd")
 
 
 if __name__ == "__main__":

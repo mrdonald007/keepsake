@@ -11,7 +11,7 @@ from . import checksums, __version__, downloads, playlists, store, tools
 
 STATIC = Path(__file__).resolve().parent / "static"
 TOKEN = secrets.token_urlsafe(24)
-ROUTE = re.compile(r"^/api/playlists/([A-Za-z0-9_-]{2,64})(?:/(check|download))?$")
+ROUTE = re.compile(r"^/api/playlists/([A-Za-z0-9_-]{2,64})(?:/(check|update))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -62,6 +62,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {
                 "version": __version__, "tools": tools.status(), "settings": store.load_settings(),
                 "naming": {k: {"label": v["label"], "example": v["example"]} for k, v in downloads.NAMING.items()},
+                "quality": downloads.QUALITY,
+                "job": next((j for j in list(downloads.JOBS.values()) + list(checksums.JOBS.values())
+                             + list(tools.JOBS.values()) if j["state"] == "running"), None),
                 "playlists": [playlists.summary(p) for p in store.all_playlists()],
             })
         m = ROUTE.match(path)
@@ -70,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, playlists.detail(playlist)) if playlist else self._error(404, "Playlist not found")
         if path.startswith("/api/jobs/"):
             job_id = path.rsplit("/", 1)[-1]
-            job = downloads.get(job_id) or checksums.get(job_id)
+            job = downloads.get(job_id) or checksums.get(job_id) or tools.get(job_id)
             return self._send(200, job) if job else self._error(404, "Job not found")
         self._error(404, "Not found")
 
@@ -80,10 +83,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         try:
             body = self._body()
-            if path == "/api/playlists":
-                return self._send(200, playlists.detail(playlists.add(body.get("url", ""))))
-            if path == "/api/tools/ytdlp/install":
-                return self._send(200, {"version": tools.install_ytdlp()})
+            if path == "/api/setup":
+                return self._send(200, tools.start_setup())
             if path == "/api/tools/ytdlp/update":
                 return self._send(200, {"message": " ".join(tools.update_ytdlp())})
             if path == "/api/settings":
@@ -93,13 +94,18 @@ class Handler(BaseHTTPRequestHandler):
                     settings["download_dir"] = folder
                 if body.get("naming") in downloads.NAMING:
                     settings["naming"] = body["naming"]
+                if body.get("quality") in downloads.QUALITY:
+                    settings["quality"] = body["quality"]
                 store.save_settings(settings)
                 return self._send(200, settings)
-            if path == "/api/save-link":
+            if path == "/api/save":
                 settings = store.load_settings()
-                folder = str(body.get("folder") or settings["download_dir"])
-                naming = body.get("naming") or settings.get("naming")
-                return self._send(200, downloads.start_link(body.get("url", ""), folder, naming))
+                quality = body.get("quality") or settings.get("quality")
+                if quality in downloads.QUALITY and quality != settings.get("quality"):
+                    settings["quality"] = quality
+                    store.save_settings(settings)
+                return self._send(200, downloads.start_save(body.get("url", ""), settings["download_dir"],
+                                                            settings.get("naming"), quality))
             if path == "/api/verify":
                 folder = str(body.get("folder") or store.load_settings()["download_dir"])
                 return self._send(200, checksums.start_verify(folder))
@@ -112,14 +118,13 @@ class Handler(BaseHTTPRequestHandler):
             m = ROUTE.match(path)
             if m and m.group(2) == "check":
                 return self._send(200, playlists.detail(playlists.check(m.group(1))))
-            if m and m.group(2) == "download":
-                playlist = store.load_playlist(m.group(1))
-                if not playlist:
+            if m and m.group(2) == "update":
+                # check the playlist and save its new videos: the same as pasting its link again
+                if not store.load_playlist(m.group(1)):
                     return self._error(404, "Playlist not found")
                 settings = store.load_settings()
-                folder = str(body.get("folder") or settings["download_dir"])
-                naming = body.get("naming") or settings.get("naming")
-                return self._send(200, downloads.start_playlist(playlist, folder, naming))
+                return self._send(200, downloads.start_save(f"https://www.youtube.com/playlist?list={m.group(1)}", settings["download_dir"],
+                                                            settings.get("naming"), settings.get("quality")))
             self._error(404, "Not found")
         except KeyError:
             self._error(404, "Playlist not found")

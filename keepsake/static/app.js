@@ -4,7 +4,7 @@
 
   var TOKEN = location.hash.slice(1);
   var $ = function (id) { return document.getElementById(id); };
-  var state = { tools: null, settings: {}, naming: {}, playlist: null, filter: "all", job: null };
+  var state = { tools: null, settings: {}, naming: {}, quality: {}, playlist: null, filter: "all", job: null, setup: null };
 
   var STATUS = {
     available: { label: "Available", cls: "available" },
@@ -69,27 +69,83 @@
     else { button.textContent = button.dataset.label || button.textContent; button.disabled = false; }
   }
 
-  // --- tools ------------------------------------------------------------
-  function renderTools() {
-    var t = state.tools;
-    $("setup").hidden = t.ytdlp.found;
-    $("add-button").disabled = !t.ytdlp.found;
-    $("open-link").disabled = !t.ytdlp.found || running();
-    $("open-verify").disabled = running();
-    $("update-ytdlp").hidden = !t.ytdlp.found;
-    var parts = [t.ytdlp.found ? "yt-dlp " + (t.ytdlp.version || "") : "yt-dlp missing"];
-    parts.push(t.ffmpeg ? "ffmpeg found" : "ffmpeg not found");
-    parts.push(t.deno ? "Deno found" : "Deno not found");
-    $("tools-line").textContent = parts.join(" · ");
+  function running() { return !!(state.job && state.job.state === "running"); }
+  function settingUp() { return !!(state.setup && state.setup.state === "running"); }
+
+  // Buttons that start work are off while something runs, or before yt-dlp is there
+  function refreshButtons() {
+    var ready = state.tools && state.tools.ytdlp.found;
+    var idle = !running() && !settingUp();
+    $("save-button").disabled = !ready || !idle;
+    $("open-verify").disabled = !idle;
+    $("d-update").disabled = !ready || !idle;
+    $("d-check").disabled = !ready || !idle;
+    Array.prototype.forEach.call(document.querySelectorAll(".card .update"), function (b) { b.disabled = !ready || !idle; });
   }
 
-  $("get-ytdlp").addEventListener("click", function () {
-    var b = $("get-ytdlp");
-    busy(b, true, "Downloading yt-dlp...");
-    showError("setup-error", null);
-    api("POST", "/api/tools/ytdlp/install").then(load).catch(function (err) {
-      showError("setup-error", err);
-    }).then(function () { busy(b, false); });
+  // --- tools and setup ----------------------------------------------------
+  function renderTools() {
+    var t = state.tools;
+    var missing = [];
+    if (!t.ytdlp.found) missing.push("yt-dlp");
+    if (!t.ffmpeg) missing.push("ffmpeg");
+    if (!t.deno) missing.push("Deno");
+    $("setup").hidden = missing.length === 0 && !settingUp();
+    if (t.ytdlp.found && missing.length) {
+      $("setup-title").textContent = "Finish setting up";
+      $("setup-text").textContent = "Keepsake still needs " + missing.join(" and ") +
+        " for the best quality and to keep downloading from YouTube. It downloads them once into its own folder.";
+      $("setup-start").textContent = "Finish setup";
+    }
+    $("update-ytdlp").hidden = !t.ytdlp.found;
+    var parts = [t.ytdlp.found ? "yt-dlp " + (t.ytdlp.version || "") : "yt-dlp missing"];
+    parts.push(t.ffmpeg ? "ffmpeg ready" : "ffmpeg missing");
+    parts.push(t.deno ? "Deno ready" : "Deno missing");
+    $("tools-line").textContent = parts.join(" · ");
+    refreshButtons();
+  }
+
+  function renderSetup() {
+    var s = state.setup;
+    $("setup").hidden = false;
+    $("setup-start").hidden = s.state === "running";
+    $("setup-progress").hidden = s.state !== "running";
+    var list = $("setup-errors");
+    list.textContent = "";
+    s.failed.forEach(function (f) { list.appendChild(el("li", null, f)); });
+    if (s.state === "running") {
+      var step = s.done.length + 1;
+      var name = s.current === "deno" ? "Deno" : s.current;
+      $("setup-status").textContent = "Downloading " + (name || "") + " (" + step + " of " + s.tools.length + ")" +
+        (s.mb ? ": " + s.mb + " MB" : "") + "...";
+      $("setup-bar").style.width = ((s.done.length + (s.percent ? s.percent / 100 : 0)) / s.tools.length * 100) + "%";
+    } else if (s.failed.length) {
+      $("setup-start").textContent = "Try again";
+    }
+    refreshButtons();
+  }
+
+  function pollSetup() {
+    if (!settingUp()) return;
+    setTimeout(function () {
+      api("GET", "/api/jobs/" + state.setup.id).then(function (j) {
+        state.setup = j;
+        renderSetup();
+        if (j.state === "running") pollSetup();
+        else load();
+      }).catch(function () { setTimeout(pollSetup, 2000); });
+    }, 500);
+  }
+
+  $("setup-start").addEventListener("click", function () {
+    api("POST", "/api/setup").then(function (j) {
+      state.setup = j;
+      renderSetup();
+      pollSetup();
+    }).catch(function (err) {
+      $("setup-errors").textContent = "";
+      $("setup-errors").appendChild(el("li", null, err.message));
+    });
   });
 
   $("update-ytdlp").addEventListener("click", function () {
@@ -102,7 +158,171 @@
       .then(function () { busy(b, false); });
   });
 
-  // --- home -------------------------------------------------------------
+  // --- saving -------------------------------------------------------------
+  function fillSelect(select, options, value) {
+    select.textContent = "";
+    Object.keys(options).forEach(function (key) {
+      var o = el("option", null, options[key]);
+      o.value = key;
+      select.appendChild(o);
+    });
+    select.value = value;
+  }
+
+  function renderWhere() {
+    var naming = state.naming[state.settings.naming] || state.naming.simple;
+    $("where-text").textContent = "Saving to " + state.settings.download_dir + (naming ? ", " + naming.label.toLowerCase() : "") + ".";
+  }
+
+  $("save-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var b = $("save-button");
+    busy(b, true, "Starting...");
+    showError("save-error", null);
+    api("POST", "/api/save", { url: $("save-url").value, quality: $("save-quality").value }).then(function (job) {
+      $("save-url").value = "";
+      startJob(job);
+    }).catch(function (err) { showError("save-error", err); }).then(function () { busy(b, false); refreshButtons(); });
+  });
+
+  $("save-quality").addEventListener("change", function () {
+    api("POST", "/api/settings", { quality: $("save-quality").value }).then(function (s) { state.settings = s; });
+  });
+
+  // where to save
+  $("open-settings").addEventListener("click", function () {
+    $("verify-panel").hidden = true;
+    showError("settings-error", null);
+    $("set-folder").value = state.settings.download_dir || "";
+    var names = {};
+    Object.keys(state.naming).forEach(function (k) { names[k] = state.naming[k].label + "  (" + state.naming[k].example + ")"; });
+    fillSelect($("set-naming"), names, state.settings.naming || "simple");
+    $("settings-panel").hidden = false;
+  });
+  $("settings-cancel").addEventListener("click", function () { $("settings-panel").hidden = true; });
+  $("settings-save").addEventListener("click", function () {
+    api("POST", "/api/settings", { download_dir: $("set-folder").value.trim(), naming: $("set-naming").value }).then(function (s) {
+      state.settings = s;
+      renderWhere();
+      $("settings-panel").hidden = true;
+    }).catch(function (err) { showError("settings-error", err); });
+  });
+
+  // checking the archive
+  $("open-verify").addEventListener("click", function () {
+    $("settings-panel").hidden = true;
+    showError("verify-error", null);
+    $("verify-folder").value = state.settings.download_dir || "";
+    $("verify-panel").hidden = false;
+  });
+  $("verify-cancel").addEventListener("click", function () { $("verify-panel").hidden = true; });
+  $("verify-start").addEventListener("click", function () {
+    var b = $("verify-start");
+    busy(b, true, "Starting...");
+    showError("verify-error", null);
+    api("POST", "/api/verify", { folder: $("verify-folder").value.trim() }).then(function (job) {
+      $("verify-panel").hidden = true;
+      startJob(job);
+    }).catch(function (err) { showError("verify-error", err); }).then(function () { busy(b, false); refreshButtons(); });
+  });
+
+  // --- progress -----------------------------------------------------------
+  function startJob(job) {
+    state.job = job;
+    renderJob();
+    pollJob();
+  }
+
+  function renderVerify(j, finished) {
+    $("job-bar").style.width = (finished ? 100 : (j.total ? j.checked / j.total * 100 : 0)) + "%";
+    var list = $("job-failures");
+    list.textContent = "";
+    if (!finished) {
+      $("job-title").textContent = "Checking your archive";
+      $("job-text").textContent = "Checked " + j.checked + " of " + plural(j.total, "file") + (j.current ? ": " + j.current : "");
+      return;
+    }
+    var problems = j.damaged.length + j.missing.length;
+    $("job-title").textContent = j.state === "failed" ? "Check stopped" : problems ? "Found problems" : "All good";
+    var bits = [plural(j.ok, "file") + " fine"];
+    if (j.damaged.length) bits.push(j.damaged.length + " damaged");
+    if (j.missing.length) bits.push(j.missing.length + " missing");
+    $("job-text").textContent = bits.join(", ") + "." +
+      (problems ? " To get them back, delete the damaged files, then download their playlist or link again (or restore them from a backup)." : "");
+    j.damaged.slice(0, 50).forEach(function (f) { list.appendChild(el("li", null, "Damaged: " + f)); });
+    j.missing.slice(0, 50).forEach(function (f) { list.appendChild(el("li", null, "Missing: " + f)); });
+    if (problems > 100) list.appendChild(el("li", null, "...and more."));
+  }
+
+  function renderJob() {
+    var j = state.job;
+    var finished = j.state !== "running";
+    $("job-panel").hidden = false;
+    $("job-done-actions").hidden = !finished;
+    $("job-playlist").hidden = !(finished && j.playlist);
+    refreshButtons();
+    if (j.kind === "verify") return renderVerify(j, finished);
+
+    var what = j.quality === "audio" ? "audio" : "videos";
+    var handled = j.done + (finished ? j.skipped : 0) + j.failed.length;
+    var pct = j.total ? (handled + (j.percent ? j.percent / 100 : 0)) / j.total * 100 : 0;
+    $("job-bar").style.width = Math.min(100, finished ? 100 : pct) + "%";
+    if (!finished) {
+      $("job-title").textContent = j.title ? "Saving \u201c" + j.title + "\u201d" : "Saving " + what;
+      if (!j.total) {
+        $("job-text").textContent = "Looking at the link. Big playlists and channels can take a minute.";
+      } else {
+        $("job-text").textContent = j.current
+          ? "Saving " + (j.done + j.failed.length + 1) + " of " + j.total + ": " + j.current + (j.percent != null ? " (" + Math.round(j.percent) + "%)" : "")
+          : "Saved " + j.done + " of " + j.total + ". Checking the next one...";
+      }
+    } else {
+      $("job-title").textContent = j.state === "failed" ? "Saving stopped" : "Done";
+      if (j.total === 0) {
+        $("job-text").textContent = "Nothing to save: none of the videos in this playlist are online.";
+      } else {
+        var bits = [plural(j.done, j.quality === "audio" ? "file" : "video") + " saved"];
+        if (j.skipped) bits.push(j.skipped + " already saved before");
+        if (j.failed.length && j.state !== "failed") bits.push(j.failed.length + " couldn't be saved");
+        $("job-text").textContent = j.state === "failed" ? "" : bits.join(", ") + ".";
+      }
+    }
+    var list = $("job-failures");
+    list.textContent = "";
+    j.failed.slice(0, 20).forEach(function (f) { list.appendChild(el("li", null, f)); });
+  }
+
+  function pollJob() {
+    if (!running()) return;
+    setTimeout(function () {
+      api("GET", "/api/jobs/" + state.job.id).then(function (j) {
+        var newPlaylist = j.playlist && !state.job.playlist;
+        state.job = j;
+        renderJob();
+        if (newPlaylist && !state.playlist) load();  // show its card right away
+        if (j.state === "running") pollJob();
+        else if (state.playlist) openPlaylist(state.playlist.id);
+        else load();
+      }).catch(function () { setTimeout(pollJob, 2000); });
+    }, 700);
+  }
+
+  $("job-open").addEventListener("click", function () {
+    api("POST", "/api/open-folder", { folder: state.job.folder }).catch(function (err) {
+      $("job-text").textContent = err.message;
+    });
+  });
+  $("job-playlist").addEventListener("click", function () { openPlaylist(state.job.playlist); });
+  $("job-close").addEventListener("click", function () { $("job-panel").hidden = true; });
+
+  // --- home: your playlists -----------------------------------------------
+  function updatePlaylist(id, button) {
+    if (button) busy(button, true, "Starting...");
+    return api("POST", "/api/playlists/" + id + "/update").then(startJob).catch(function (err) {
+      showError(state.playlist ? "d-error" : "save-error", err);
+    }).then(function () { if (button) busy(button, false); refreshButtons(); });
+  }
+
   function renderHome(list) {
     var cards = $("cards");
     cards.textContent = "";
@@ -119,54 +339,36 @@
       if (p.channel) card.appendChild(el("div", "muted", p.channel));
 
       var stats = el("div", "stats");
-      stats.appendChild(pill("available", plural(c.available, "video") + " available"));
+      stats.appendChild(pill("available", plural(c.available, "video") + " online"));
       if (c.gone) stats.appendChild(pill("gone", c.gone + " gone"));
-      if (c.saved_titles) stats.appendChild(pill("saved", plural(c.saved_titles, "title") + " saved"));
+      if (c.saved_titles) stats.appendChild(pill("saved", plural(c.saved_titles, "title") + " kept"));
       card.appendChild(stats);
 
       var foot = el("div", "foot");
       foot.appendChild(el("span", null, "Checked " + when(p.last_checked)));
-      var check = el("button", null, "Check now");
-      check.addEventListener("click", function () {
-        busy(check, true, "Checking...");
-        api("POST", "/api/playlists/" + p.id + "/check").then(load)
-          .catch(function (err) { showError("add-error", err); busy(check, false); });
-      });
-      foot.appendChild(check);
+      var update = el("button", "update", "Update");
+      update.title = "Check for changes and save new videos";
+      update.addEventListener("click", function () { updatePlaylist(p.id, update); });
+      foot.appendChild(update);
       card.appendChild(foot);
       cards.appendChild(card);
     });
+    refreshButtons();
   }
 
-  $("add-form").addEventListener("submit", function (e) {
-    e.preventDefault();
-    var b = $("add-button");
-    busy(b, true, "Reading playlist...");
-    $("add-status").textContent = "Reading the playlist. Big playlists can take a minute.";
-    showError("add-error", null);
-    api("POST", "/api/playlists", { url: $("add-url").value }).then(function (p) {
-      $("add-url").value = "";
-      $("add-status").textContent = "";
-      return load().then(function () { showPlaylist(p); });
-    }).catch(function (err) {
-      $("add-status").textContent = "";
-      showError("add-error", err);
-    }).then(function () { busy(b, false); });
-  });
-
-  // --- one playlist -----------------------------------------------------
+  // --- one playlist -------------------------------------------------------
   function openPlaylist(id) {
-    api("GET", "/api/playlists/" + id).then(showPlaylist).catch(function (err) { showError("add-error", err); });
+    api("GET", "/api/playlists/" + id).then(showPlaylist).catch(function (err) { showError("save-error", err); });
   }
 
   function showPlaylist(p) {
+    var fresh = !state.playlist || state.playlist.id !== p.id;
     state.playlist = p;
     $("home").hidden = true;
     $("detail").hidden = false;
-    $("save-panel").hidden = true;
     showError("d-error", null);
     renderDetail();
-    window.scrollTo(0, 0);
+    if (fresh) window.scrollTo(0, 0);
   }
 
   function showHome() {
@@ -183,9 +385,9 @@
     var meta = $("d-meta");
     meta.textContent = "";
     if (p.channel) meta.appendChild(document.createTextNode(p.channel + " · "));
-    meta.appendChild(document.createTextNode(c.available + " available, " + c.gone + " gone · checked " + when(p.last_checked) + " · "));
+    meta.appendChild(document.createTextNode(c.available + " online, " + c.gone + " gone · checked " + when(p.last_checked) + " · "));
     meta.appendChild(link(p.url, "Open on YouTube"));
-    $("d-save").disabled = c.available === 0 || running();
+    refreshButtons();
 
     var rows = $("d-videos");
     rows.textContent = "";
@@ -222,7 +424,7 @@
       }
       var sub = [];
       if (v.channel) sub.push(v.channel);
-      if (gone && v.title) sub.push("Title saved by Keepsake");
+      if (gone && v.title) sub.push("Title kept by Keepsake");
       if (gone && v.changed) sub.push("Gone since " + day(v.changed));
       if (!gone && v.new) sub.push("Added " + day(v.first_seen));
       if (sub.length) text.appendChild(el("div", "v-sub", sub.join(" · ")));
@@ -259,206 +461,53 @@
   $("back").addEventListener("click", function (e) { e.preventDefault(); showHome(); });
   $("home-link").addEventListener("click", function (e) { e.preventDefault(); showHome(); });
 
+  $("d-update").addEventListener("click", function () { updatePlaylist(state.playlist.id, $("d-update")); });
+
   $("d-check").addEventListener("click", function () {
     var b = $("d-check");
     busy(b, true, "Checking...");
     showError("d-error", null);
     api("POST", "/api/playlists/" + state.playlist.id + "/check").then(showPlaylist)
-      .catch(function (err) { showError("d-error", err); }).then(function () { busy(b, false); });
+      .catch(function (err) { showError("d-error", err); }).then(function () { busy(b, false); refreshButtons(); });
   });
 
+  var REMOVE_LABEL = "Stop keeping track of this playlist";
   var removeArmed = false;
   $("d-remove").addEventListener("click", function () {
     var b = $("d-remove");
     if (!removeArmed) {
       removeArmed = true;
-      b.textContent = "Click again to remove it (your saved titles for it will be deleted)";
-      setTimeout(function () { removeArmed = false; b.textContent = "Remove this playlist from Keepsake"; }, 5000);
+      b.textContent = "Click again to stop (the titles Keepsake kept for it are forgotten; your saved videos stay)";
+      setTimeout(function () { removeArmed = false; b.textContent = REMOVE_LABEL; }, 5000);
       return;
     }
     removeArmed = false;
-    b.textContent = "Remove this playlist from Keepsake";
+    b.textContent = REMOVE_LABEL;
     api("DELETE", "/api/playlists/" + state.playlist.id).then(showHome)
       .catch(function (err) { showError("d-error", err); });
   });
 
-  // --- saving videos ----------------------------------------------------
-  function fillNaming(select) {
-    select.textContent = "";
-    Object.keys(state.naming).forEach(function (key) {
-      var o = el("option", null, state.naming[key].label + "  (" + state.naming[key].example + ")");
-      o.value = key;
-      select.appendChild(o);
-    });
-    select.value = state.settings.naming || "simple";
-  }
-
-  function prepareSavePanel(panel) {
-    var t = state.tools;
-    var hint = t.ffmpeg
-      ? "ffmpeg found: videos are saved in the best quality."
-      : "ffmpeg isn't installed, so videos are saved at the best quality that doesn't need it (often 720p). Install ffmpeg for full quality.";
-    if (!t.deno) hint += " yt-dlp may also need Deno to download from YouTube. If saving fails, install it (see the README).";
-    panel.querySelector(".quality").textContent = hint;
-    fillNaming(panel.querySelector(".naming"));
-    panel.querySelector("input[type=text]").value = state.settings.download_dir || "";
-    panel.hidden = false;
-  }
-
-  function startJob(job) {
-    state.job = job;
-    renderJob();
-    pollJob();
-  }
-
-  $("d-save").addEventListener("click", function () { prepareSavePanel($("save-panel")); });
-  $("save-cancel").addEventListener("click", function () { $("save-panel").hidden = true; });
-
-  $("save-start").addEventListener("click", function () {
-    var folder = $("save-folder").value.trim();
-    var b = $("save-start");
-    busy(b, true, "Starting...");
-    showError("d-error", null);
-    var naming = $("save-naming").value;
-    api("POST", "/api/settings", { download_dir: folder, naming: naming }).then(function (s) {
-      state.settings = s;
-      return api("POST", "/api/playlists/" + state.playlist.id + "/download", { folder: folder, naming: naming });
-    }).then(function (job) {
-      $("save-panel").hidden = true;
-      startJob(job);
-    }).catch(function (err) { showError("d-error", err); }).then(function () { busy(b, false); });
-  });
-
-  // --- saving any link ----------------------------------------------------
-  $("open-link").addEventListener("click", function () {
-    $("verify-panel").hidden = true;
-    showError("link-error", null);
-    prepareSavePanel($("link-panel"));
-    $("link-url").focus();
-  });
-  $("link-cancel").addEventListener("click", function () { $("link-panel").hidden = true; });
-
-  $("link-start").addEventListener("click", function () {
-    var folder = $("link-folder").value.trim();
-    var naming = $("link-naming").value;
-    var b = $("link-start");
-    busy(b, true, "Starting...");
-    showError("link-error", null);
-    api("POST", "/api/settings", { download_dir: folder, naming: naming }).then(function (s) {
-      state.settings = s;
-      return api("POST", "/api/save-link", { url: $("link-url").value, folder: folder, naming: naming });
-    }).then(function (job) {
-      $("link-panel").hidden = true;
-      $("link-url").value = "";
-      startJob(job);
-    }).catch(function (err) { showError("link-error", err); }).then(function () { busy(b, false); });
-  });
-
-  // --- checking the archive ---------------------------------------------
-  $("open-verify").addEventListener("click", function () {
-    $("link-panel").hidden = true;
-    showError("verify-error", null);
-    $("verify-folder").value = state.settings.download_dir || "";
-    $("verify-panel").hidden = false;
-  });
-  $("verify-cancel").addEventListener("click", function () { $("verify-panel").hidden = true; });
-
-  $("verify-start").addEventListener("click", function () {
-    var b = $("verify-start");
-    busy(b, true, "Starting...");
-    showError("verify-error", null);
-    api("POST", "/api/verify", { folder: $("verify-folder").value.trim() }).then(function (job) {
-      $("verify-panel").hidden = true;
-      startJob(job);
-    }).catch(function (err) { showError("verify-error", err); }).then(function () { busy(b, false); });
-  });
-
-  function running() { return !!(state.job && state.job.state === "running"); }
-
-  function renderVerify(j) {
-    var finished = j.state !== "running";
-    $("job-bar").style.width = (finished ? 100 : (j.total ? j.checked / j.total * 100 : 0)) + "%";
-    var list = $("job-failures");
-    list.textContent = "";
-    if (!finished) {
-      $("job-title").textContent = "Checking your archive";
-      $("job-text").textContent = "Checked " + j.checked + " of " + plural(j.total, "file") + (j.current ? ": " + j.current : "");
-      return;
-    }
-    var problems = j.damaged.length + j.missing.length;
-    $("job-title").textContent = j.state === "failed" ? "Check stopped" : problems ? "Found problems" : "All good";
-    var bits = [plural(j.ok, "file") + " fine"];
-    if (j.damaged.length) bits.push(j.damaged.length + " damaged");
-    if (j.missing.length) bits.push(j.missing.length + " missing");
-    $("job-text").textContent = bits.join(", ") + "." +
-      (problems ? " To get them back, delete the damaged files, then save their playlist or link again (or restore them from a backup)." : "");
-    j.damaged.slice(0, 50).forEach(function (f) { list.appendChild(el("li", null, "Damaged: " + f)); });
-    j.missing.slice(0, 50).forEach(function (f) { list.appendChild(el("li", null, "Missing: " + f)); });
-    if (problems > 100) list.appendChild(el("li", null, "...and more."));
-  }
-
-  function renderJob() {
-    var j = state.job;
-    $("job-panel").hidden = false;
-    var finished = j.state !== "running";
-    $("job-done-actions").hidden = !finished;
-    $("open-verify").disabled = !finished;
-    $("open-link").disabled = !finished || !state.tools.ytdlp.found;
-    if (state.playlist) $("d-save").disabled = !finished || state.playlist.counts.available === 0;
-    if (j.kind === "verify") return renderVerify(j);
-    var handled = j.done + (finished ? j.skipped : 0) + j.failed.length;
-    var pct = j.total ? (handled + (j.percent ? j.percent / 100 : 0)) / j.total * 100 : 0;
-    $("job-bar").style.width = Math.min(100, finished ? 100 : pct) + "%";
-    if (!finished) {
-      $("job-title").textContent = "Saving videos";
-      if (!j.total) {
-        $("job-text").textContent = "Looking at the link. Channels with many videos can take a minute.";
-      } else {
-        $("job-text").textContent = j.current
-          ? "Saving " + (j.done + j.failed.length + 1) + " of " + j.total + ": " + j.current + (j.percent != null ? " (" + Math.round(j.percent) + "%)" : "")
-          : "Saved " + j.done + " of " + j.total + ". Checking the next video...";
-      }
-    } else {
-      $("job-title").textContent = j.state === "failed" ? "Saving stopped" : "Done";
-      var bits = [plural(j.done, "video") + " saved"];
-      if (j.skipped) bits.push(j.skipped + " already saved before");
-      if (j.failed.length) bits.push(j.failed.length + " couldn't be saved");
-      $("job-text").textContent = bits.join(", ") + ".";
-    }
-    var list = $("job-failures");
-    list.textContent = "";
-    j.failed.slice(0, 20).forEach(function (f) { list.appendChild(el("li", null, f)); });
-  }
-
-  function pollJob() {
-    if (!state.job || state.job.state !== "running") return;
-    setTimeout(function () {
-      api("GET", "/api/jobs/" + state.job.id).then(function (j) {
-        state.job = j;
-        renderJob();
-        pollJob();
-      }).catch(function () { setTimeout(pollJob, 2000); });
-    }, 700);
-  }
-
-  $("job-open").addEventListener("click", function () {
-    api("POST", "/api/open-folder", { folder: state.job.folder }).catch(function (err) {
-      $("job-text").textContent = err.message;
-    });
-  });
-  $("job-close").addEventListener("click", function () { $("job-panel").hidden = true; });
-
   // --- start --------------------------------------------------------------
+  var started = false;
   function load() {
     return api("GET", "/api/state").then(function (s) {
       state.tools = s.tools;
       state.settings = s.settings;
       state.naming = s.naming || {};
+      state.quality = s.quality || {};
       $("version").textContent = "v" + s.version;
+      if (!started) {
+        started = true;
+        fillSelect($("save-quality"), state.quality, state.settings.quality || "best");
+        // pick up work still running (e.g. after reloading the page)
+        if (s.job && s.job.kind === "setup") { state.setup = s.job; renderSetup(); pollSetup(); }
+        else if (s.job) startJob(s.job);
+      }
+      renderWhere();
       renderTools();
       renderHome(s.playlists);
     }).catch(function (err) {
-      showError("add-error", new Error(TOKEN ? err.message :
+      showError("save-error", new Error(TOKEN ? err.message :
         "Open Keepsake using the link shown in its window, so the page can talk to the app."));
     });
   }
