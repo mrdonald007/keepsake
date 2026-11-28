@@ -188,6 +188,7 @@ def start_save(url, base_folder, naming=DEFAULT_NAMING, quality=DEFAULT_QUALITY)
         raise RuntimeError("Keepsake isn't set up yet. Click Set up first.")
     base = Path(base_folder).expanduser()
     base.mkdir(parents=True, exist_ok=True)
+    store.DATA_DIR.mkdir(parents=True, exist_ok=True)  # yt-dlp keeps its "already saved" list here
 
     job_id = uuid.uuid4().hex[:12]
     job = JOBS[job_id] = {"id": job_id, "kind": "save", "url": url, "folder": str(base), "total": None,

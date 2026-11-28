@@ -129,6 +129,16 @@ class KeepsakeTests(unittest.TestCase):
         self.assertEqual(job3["done"], 2)
         self.assertEqual(len(list(Path(job["folder"]).glob("*.mp3"))), 2)
 
+    def test_5a_works_when_keepsake_folder_is_missing(self):
+        # e.g. yt-dlp, ffmpeg and Deno were already installed, so setup never created it
+        import shutil
+        shutil.rmtree(store.DATA_DIR, ignore_errors=True)
+        video = "https://example.com/video/1"
+        set_state([], links={video: {"id": "nofolder001"}}, titles={"nofolder001": "Fresh start"})
+        job = wait(downloads.start_save(video, TMP / "fresh"))
+        self.assertEqual((job["done"], job["failed"]), (1, []))
+        self.assertTrue((store.DATA_DIR / "downloaded.txt").exists())
+
     def test_5b_which_links_are_playlists(self):
         self.assertEqual(downloads.playlist_id_of(f"https://www.youtube.com/playlist?list={LIST}"), LIST)
         self.assertIsNone(downloads.playlist_id_of(f"https://www.youtube.com/watch?v=abc&list={LIST}"))
@@ -227,7 +237,7 @@ class KeepsakeTests(unittest.TestCase):
         archive = (store.DATA_DIR / "downloaded.txt").read_text()
         self.assertNotIn("chv00000001", archive)
         self.assertNotIn("chv00000002", archive)
-        self.assertIn("vid00000001", archive)
+        self.assertIn("nofolder001", archive)  # other videos stay on the list
         with self.assertRaises(ValueError):
             checksums.start_verify(TMP / "data")  # no checksums there
 

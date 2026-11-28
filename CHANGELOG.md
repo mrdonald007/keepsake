@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.2
+- Fix "No such file or directory: downloaded.txt" when yt-dlp, ffmpeg and Deno were already installed on the computer
+
 ## 1.2.1
 - Setup starts right away, and clicking twice no longer downloads twice
 - Tidier quality menu

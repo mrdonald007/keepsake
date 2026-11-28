@@ -5,10 +5,11 @@ import sys
 import threading
 import webbrowser
 
-from . import __version__, server
+from . import __version__, server, store
 
 
 def main():
+    store.DATA_DIR.mkdir(parents=True, exist_ok=True)  # Keepsake's own folder, even when no tools need setting up
     port = int(os.environ.get("KEEPSAKE_PORT", "0"))
     httpd = server.make_server(port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/#{server.TOKEN}"
