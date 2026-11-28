@@ -7,7 +7,7 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, downloads, playlists, store, tools
+from . import checksums, __version__, downloads, playlists, store, tools
 
 STATIC = Path(__file__).resolve().parent / "static"
 TOKEN = secrets.token_urlsafe(24)
@@ -61,6 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             return self._send(200, {
                 "version": __version__, "tools": tools.status(), "settings": store.load_settings(),
+                "naming": {k: {"label": v["label"], "example": v["example"]} for k, v in downloads.NAMING.items()},
                 "playlists": [playlists.summary(p) for p in store.all_playlists()],
             })
         m = ROUTE.match(path)
@@ -68,7 +69,8 @@ class Handler(BaseHTTPRequestHandler):
             playlist = store.load_playlist(m.group(1))
             return self._send(200, playlists.detail(playlist)) if playlist else self._error(404, "Playlist not found")
         if path.startswith("/api/jobs/"):
-            job = downloads.get(path.rsplit("/", 1)[-1])
+            job_id = path.rsplit("/", 1)[-1]
+            job = downloads.get(job_id) or checksums.get(job_id)
             return self._send(200, job) if job else self._error(404, "Job not found")
         self._error(404, "Not found")
 
@@ -89,8 +91,18 @@ class Handler(BaseHTTPRequestHandler):
                 folder = str(body.get("download_dir", "")).strip()
                 if folder:
                     settings["download_dir"] = folder
+                if body.get("naming") in downloads.NAMING:
+                    settings["naming"] = body["naming"]
                 store.save_settings(settings)
                 return self._send(200, settings)
+            if path == "/api/save-link":
+                settings = store.load_settings()
+                folder = str(body.get("folder") or settings["download_dir"])
+                naming = body.get("naming") or settings.get("naming")
+                return self._send(200, downloads.start_link(body.get("url", ""), folder, naming))
+            if path == "/api/verify":
+                folder = str(body.get("folder") or store.load_settings()["download_dir"])
+                return self._send(200, checksums.start_verify(folder))
             if path == "/api/open-folder":
                 folder = Path(str(body.get("folder", "")))
                 if not folder.is_dir():
@@ -104,8 +116,10 @@ class Handler(BaseHTTPRequestHandler):
                 playlist = store.load_playlist(m.group(1))
                 if not playlist:
                     return self._error(404, "Playlist not found")
-                folder = str(body.get("folder") or store.load_settings()["download_dir"])
-                return self._send(200, downloads.start(playlist, folder))
+                settings = store.load_settings()
+                folder = str(body.get("folder") or settings["download_dir"])
+                naming = body.get("naming") or settings.get("naming")
+                return self._send(200, downloads.start_playlist(playlist, folder, naming))
             self._error(404, "Not found")
         except KeyError:
             self._error(404, "Playlist not found")

@@ -42,7 +42,7 @@ button.primary:hover { filter: brightness(1.05); }
 button.link { border: 0; background: none; color: var(--link); padding: 0; }
 button.link:hover { text-decoration: underline; background: none; }
 button.danger { color: var(--gone); }
-input[type="url"], input[type="text"] { font: inherit; padding: 9px 12px; border: 1px solid var(--line);
+input[type="url"], input[type="text"], select { font: inherit; padding: 9px 12px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--card); color: var(--text); min-width: 0; }
 label { display: block; font-size: 14px; margin: 10px 0 6px; }
 
@@ -57,6 +57,10 @@ label { display: block; font-size: 14px; margin: 10px 0 6px; }
 .add input { flex: 1; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row input { flex: 1; min-width: 240px; }
+.panel > input, .panel > select { width: 100%; box-sizing: border-box; }
+.panel > .row { margin-top: 14px; }
+.panel .hint:empty { display: none; }
+.more { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 
 .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin-top: 12px; }
 .card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }

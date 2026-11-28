@@ -26,14 +26,59 @@
     <p class="error" id="setup-error" hidden></p>
   </section>
 
+  <!-- Progress of a save or an archive check (home and playlist pages) -->
+  <div class="panel" id="job-panel" hidden>
+    <h2 id="job-title">Saving videos</h2>
+    <p id="job-text"></p>
+    <div class="bar"><div class="bar-fill" id="job-bar"></div></div>
+    <div class="row" id="job-done-actions" hidden>
+      <button id="job-open">Open folder</button>
+      <button id="job-close">Close</button>
+    </div>
+    <ul class="failures" id="job-failures"></ul>
+  </div>
+
   <!-- Home: list of playlists -->
   <section id="home">
     <form class="add" id="add-form">
-      <input type="url" id="add-url" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" required>
+      <input type="url" id="add-url" placeholder="Paste a YouTube playlist link to keep track of" aria-label="YouTube playlist link" required>
       <button class="primary" type="submit" id="add-button">Add playlist</button>
     </form>
     <p class="hint" id="add-status"></p>
     <p class="error" id="add-error" hidden></p>
+    <div class="more" id="more">
+      <button id="open-link">Save a link</button>
+      <button id="open-verify">Check my archive</button>
+    </div>
+
+    <div class="panel" id="link-panel" hidden>
+      <h2>Save a link</h2>
+      <p class="muted">Paste a link to a video, a channel or a playlist, on YouTube or <a href="https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md" target="_blank" rel="noopener">any site yt-dlp supports</a>. Keepsake saves it once; it doesn't keep track of it like the playlists below.</p>
+      <label for="link-url">Link</label>
+      <input type="url" id="link-url" placeholder="https://" spellcheck="false">
+      <label for="link-folder">Save into this folder</label>
+      <input type="text" id="link-folder" spellcheck="false">
+      <label for="link-naming">How to arrange the files</label>
+      <select id="link-naming" class="naming"></select>
+      <div class="row">
+        <button class="primary" id="link-start">Start</button>
+        <button id="link-cancel">Cancel</button>
+      </div>
+      <p class="hint quality"></p>
+      <p class="error" id="link-error" hidden></p>
+    </div>
+
+    <div class="panel" id="verify-panel" hidden>
+      <h2>Check my archive</h2>
+      <p class="muted">Keepsake records a fingerprint (checksum) of every video it saves, in a SHA256SUMS.txt file. Checking compares your files against them, so you can find videos that are damaged or missing.</p>
+      <label for="verify-folder">Check this folder (and every folder inside it)</label>
+      <div class="row">
+        <input type="text" id="verify-folder" spellcheck="false">
+        <button class="primary" id="verify-start">Check</button>
+        <button id="verify-cancel">Cancel</button>
+      </div>
+      <p class="error" id="verify-error" hidden></p>
+    </div>
 
     <div class="empty-state" id="empty" hidden>
       <h2>Keep your playlists safe</h2>
@@ -59,25 +104,16 @@
 
     <div class="panel" id="save-panel" hidden>
       <h2>Save available videos</h2>
-      <p class="muted">Videos are saved in the best quality available, each with its details (.info.json) and thumbnail. Videos you saved before are skipped.</p>
+      <p class="muted">Videos are saved in the best quality available, each with its details (.info.json), thumbnail and a fingerprint for checking it later. Videos you saved before are skipped.</p>
       <label for="save-folder">Save into this folder (a subfolder with the playlist's name is created inside it)</label>
+      <input type="text" id="save-folder" spellcheck="false">
+      <label for="save-naming">How to arrange the files</label>
+      <select id="save-naming" class="naming"></select>
       <div class="row">
-        <input type="text" id="save-folder" spellcheck="false">
         <button class="primary" id="save-start">Start</button>
         <button id="save-cancel">Cancel</button>
       </div>
-      <p class="hint" id="save-quality"></p>
-    </div>
-
-    <div class="panel" id="job-panel" hidden>
-      <h2 id="job-title">Saving videos</h2>
-      <p id="job-text"></p>
-      <div class="bar"><div class="bar-fill" id="job-bar"></div></div>
-      <div class="row" id="job-done-actions" hidden>
-        <button id="job-open">Open folder</button>
-        <button id="job-close">Close</button>
-      </div>
-      <ul class="failures" id="job-failures"></ul>
+      <p class="hint quality"></p>
     </div>
 
     <div class="filters" id="filters">

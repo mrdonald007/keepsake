@@ -67,7 +67,7 @@ def all_playlists():
 
 def load_settings():
     default_dir = Path.home() / "Videos" / "Keepsake"
-    settings = {"download_dir": str(default_dir)}
+    settings = {"download_dir": str(default_dir), "naming": "simple"}
     settings.update(_read(SETTINGS_FILE, {}))
     return settings
 

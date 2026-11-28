@@ -10,13 +10,15 @@
   <img src="https://img.shields.io/badge/powered%20by-yt--dlp-f59e0b" alt="powered by yt-dlp">
 </p>
 
-<p align="center"><b>Never lose track of the videos in your YouTube playlists.</b></p>
+<p align="center"><b>Never lose track of the videos in your YouTube playlists, and keep the ones you save safe.</b></p>
 
 ![Keepsake](docs/screenshot.png)
 
 ## What is Keepsake?
 
 Old playlists fill up with **"Deleted video"** and **"Private video"**, with no clue what those videos were. Add a playlist to Keepsake and it remembers every video in it. When a video disappears later, you still see its title, can look for copies in web archives, and can save everything that's still online to your computer.
+
+It also saves any other video, channel or playlist link, and checks your saved videos for damage over time.
 
 Everything stays on your computer: no account, no sign-in, no cloud.
 
@@ -26,6 +28,9 @@ Everything stays on your computer: no account, no sign-in, no cloud.
 - **Shows what changed** since the last check, including new videos.
 - **Finds copies** with one click on [Filmot](https://filmot.com) and the [Wayback Machine](https://web.archive.org).
 - **Saves what's still online** in the best quality, with details and thumbnails, never twice.
+- **Saves any link**: a video, channel or playlist on YouTube or [any site yt-dlp supports](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
+- **Arranges files your way**: all in one folder, a folder per uploader, or a folder per year.
+- **Checks your archive**: records a fingerprint of every saved video (`SHA256SUMS.txt`) and finds damaged or missing files later.
 - Light and dark mode.
 
 ## Download and start
@@ -59,8 +64,9 @@ Use **Update yt-dlp** at the bottom of the screen now and then, so Keepsake keep
 - Keepsake can only save titles of videos it has seen. For videos already gone when you added a playlist, use the Filmot and Wayback buttons.
 - Private playlists can't be read, because Keepsake doesn't sign in to YouTube.
 - Your saved titles live in `%APPDATA%\Keepsake` on Windows and `~/.keepsake` on Mac and Linux. Back that folder up to keep them.
+- Checksums are recorded for videos saved with version 1.1 or newer. The `SHA256SUMS.txt` files work with other tools too, like `sha256sum -c` on Linux.
 - Keepsake is a desktop app. Phones and tablets aren't supported.
-- Saving videos is meant for your personal archive. Respect the creators and YouTube's terms.
+- Saving videos is meant for your personal archive. Respect the creators and each site's terms.
 
 ## Run from source
 

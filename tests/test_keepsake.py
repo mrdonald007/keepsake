@@ -17,7 +17,7 @@ os.environ["FAKE_YTDLP_STATE"] = str(TMP / "state.json")
 os.environ["KEEPSAKE_YTDLP"] = f"{sys.executable}|{HERE / 'fake_ytdlp.py'}"
 sys.path.insert(0, str(HERE.parent))
 
-from keepsake import downloads, playlists, store  # noqa: E402
+from keepsake import checksums, downloads, playlists, store  # noqa: E402
 
 LIST = "PLtest0000000001"
 
@@ -26,9 +26,18 @@ def entry(vid, title, **extra):
     return dict({"id": vid, "title": title, "channel": "Some Channel", "duration": 300}, **extra)
 
 
-def set_state(entries, fail=()):
+def wait(job):
+    for _ in range(200):
+        if job["state"] != "running":
+            return job
+        time.sleep(0.05)
+    raise AssertionError("job didn't finish")
+
+
+def set_state(entries, fail=(), links=None, titles=None):
     state = {"playlists": {LIST: {"id": LIST, "title": "Saved for later", "channel": "Skippy", "entries": entries}},
-             "fail_downloads": list(fail), "titles": {e["id"]: e["title"] for e in entries}}
+             "fail_downloads": list(fail), "titles": dict({e["id"]: e["title"] for e in entries}, **(titles or {})),
+             "links": links or {}}
     (TMP / "state.json").write_text(json.dumps(state))
 
 
@@ -96,7 +105,7 @@ class KeepsakeTests(unittest.TestCase):
                    entry("vid00000006", "Guitar lesson")], fail=["vid00000005"])
         p = playlists.check(LIST)
         folder = TMP / "videos"
-        job = downloads.start(p, folder)
+        job = downloads.start_playlist(p, folder)
         for _ in range(100):
             if job["state"] != "running":
                 break
@@ -109,12 +118,51 @@ class KeepsakeTests(unittest.TestCase):
         self.assertEqual(Path(job["folder"]).name, "Saved for later")
 
         # second run: everything that succeeded is skipped
-        job2 = downloads.start(p, folder)
+        job2 = downloads.start_playlist(p, folder)
         for _ in range(100):
             if job2["state"] != "running":
                 break
             time.sleep(0.05)
         self.assertEqual((job2["done"], job2["skipped"], len(job2["failed"])), (0, 2, 1))
+
+        # every saved video got a checksum
+        sums = checksums.read(Path(job["folder"]) / "SHA256SUMS.txt")
+        self.assertEqual(sorted(sums), sorted(p.name for p in saved))
+
+    def test_8_save_any_link_with_naming(self):
+        channel = "https://example.com/@somechannel/videos"
+        set_state([], links={channel: {"title": "Some channel", "entries": ["chv00000001", "chv00000002"]}},
+                  titles={"chv00000001": "First upload", "chv00000002": "Second upload"})
+        folder = TMP / "links"
+        job = wait(downloads.start_link(channel, folder, "uploader"))
+        self.assertEqual((job["state"], job["total"], job["done"]), ("finished", 2, 2))
+        saved = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.mp4"))
+        self.assertEqual(saved, ["Uploader/2013-01-01_Uploader_First upload [chv00000001].mp4",
+                                 "Uploader/2013-01-01_Uploader_Second upload [chv00000002].mp4"])
+        self.assertEqual(sorted(checksums.read(folder / "SHA256SUMS.txt")), saved)
+        with self.assertRaises(ValueError):
+            downloads.start_link("not a link", folder)
+        bad = wait(downloads.start_link("https://example.com/nothing-here", folder))
+        self.assertTrue(bad["failed"])
+
+    def test_9_check_archive_finds_damage(self):
+        folder = TMP / "links"
+        report = wait(checksums.start_verify(folder))
+        self.assertEqual((report["ok"], report["damaged"], report["missing"]), (2, [], []))
+        first, second = sorted(folder.rglob("*.mp4"))
+        first.write_bytes(b"damaged!")
+        second.unlink()
+        report = wait(checksums.start_verify(folder))
+        self.assertEqual(report["ok"], 0)
+        self.assertEqual(len(report["damaged"]), 1)
+        self.assertEqual(len(report["missing"]), 1)
+        # both can be saved again: they're off the "already saved" list
+        archive = (store.DATA_DIR / "downloaded.txt").read_text()
+        self.assertNotIn("chv00000001", archive)
+        self.assertNotIn("chv00000002", archive)
+        self.assertIn("vid00000001", archive)
+        with self.assertRaises(ValueError):
+            checksums.start_verify(TMP / "data")  # no checksums there
 
     def test_6_right_ytdlp_for_each_system(self):
         from keepsake import tools

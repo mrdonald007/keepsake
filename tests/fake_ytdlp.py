@@ -26,6 +26,13 @@ def value(flag):
 
 if "--flat-playlist" in args:
     url = args[-1]
+    if url in state.get("links", {}):  # any other link: a single video, or a channel with several
+        link = state["links"][url]
+        if "entries" in link:
+            print(json.dumps({"id": "channel", "title": link.get("title"), "entries": [{"id": v} for v in link["entries"]]}))
+        else:
+            print(json.dumps({"id": link["id"], "title": link.get("title")}))
+        sys.exit(0)
     list_id = url.split("list=")[-1]
     if list_id not in state["playlists"]:
         print(f"ERROR: [youtube:tab] {list_id}: The playlist does not exist.", file=sys.stderr)
@@ -33,13 +40,23 @@ if "--flat-playlist" in args:
     print(json.dumps(state["playlists"][list_id]))
     sys.exit(0)
 
-if "-a" in args:
+if "-P" in args:
     folder = Path(value("-P"))
+    template = value("-o")
     archive = Path(value("--download-archive"))
     done = set(archive.read_text().split()) if archive.exists() else set()
-    for url in Path(value("-a")).read_text(encoding="utf-8").split():
-        vid = url.split("v=")[-1]
-        if f"youtube {vid}" in " ".join(f"youtube {d}" for d in done) or vid in done:
+    if "-a" in args:
+        ids = [url.split("v=")[-1] for url in Path(value("-a")).read_text(encoding="utf-8").split()]
+    else:
+        link = state.get("links", {}).get(args[-1])
+        if link is None:
+            print(f"ERROR: Unsupported URL: {args[-1]}", flush=True)
+            sys.exit(1)
+        ids = link.get("entries") or [link["id"]]
+    # where the naming option puts files: a folder per uploader, per year, or none
+    sub = "Uploader/" if template.startswith("%(uploader") else "2013/" if template.startswith("%(upload_date>%Y|") else ""
+    for vid in ids:
+        if vid in done:
             continue
         if vid in state.get("fail_downloads", []):
             print(f"ERROR: [youtube] {vid}: Video unavailable. This video is not available", flush=True)
@@ -49,11 +66,13 @@ if "-a" in args:
         for pct in ("10.0%", "55.5%", "100.0%"):
             print(f"KEEPSAKE_PROGRESS {vid} {pct}", flush=True)
             time.sleep(float(os.environ.get("FAKE_YTDLP_DELAY", "0")))
-        (folder / f"2013-01-01_Uploader_{title} [{vid}].mp4").write_bytes(b"fake video")
-        (folder / f"2013-01-01_Uploader_{title} [{vid}].info.json").write_text("{}")
+        video = folder / f"{sub}2013-01-01_Uploader_{title} [{vid}].mp4"
+        video.parent.mkdir(parents=True, exist_ok=True)
+        video.write_bytes(f"fake video {vid}".encode())
+        video.with_suffix(".info.json").write_text("{}")
         with open(archive, "a") as f:
             f.write(f"{vid}\n")
-        print(f"KEEPSAKE_DONE {vid}", flush=True)
+        print(f"KEEPSAKE_DONE {vid} {video}", flush=True)
     sys.exit(0)
 
 print("ERROR: fake yt-dlp got unexpected arguments: " + " ".join(args), file=sys.stderr)

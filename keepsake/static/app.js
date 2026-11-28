@@ -4,7 +4,7 @@
 
   var TOKEN = location.hash.slice(1);
   var $ = function (id) { return document.getElementById(id); };
-  var state = { tools: null, settings: {}, playlist: null, filter: "all", job: null };
+  var state = { tools: null, settings: {}, naming: {}, playlist: null, filter: "all", job: null };
 
   var STATUS = {
     available: { label: "Available", cls: "available" },
@@ -74,6 +74,8 @@
     var t = state.tools;
     $("setup").hidden = t.ytdlp.found;
     $("add-button").disabled = !t.ytdlp.found;
+    $("open-link").disabled = !t.ytdlp.found || running();
+    $("open-verify").disabled = running();
     $("update-ytdlp").hidden = !t.ytdlp.found;
     var parts = [t.ytdlp.found ? "yt-dlp " + (t.ytdlp.version || "") : "yt-dlp missing"];
     parts.push(t.ffmpeg ? "ffmpeg found" : "ffmpeg not found");
@@ -183,7 +185,7 @@
     if (p.channel) meta.appendChild(document.createTextNode(p.channel + " · "));
     meta.appendChild(document.createTextNode(c.available + " available, " + c.gone + " gone · checked " + when(p.last_checked) + " · "));
     meta.appendChild(link(p.url, "Open on YouTube"));
-    $("d-save").disabled = c.available === 0 || !!(state.job && state.job.state === "running");
+    $("d-save").disabled = c.available === 0 || running();
 
     var rows = $("d-videos");
     rows.textContent = "";
@@ -281,16 +283,35 @@
   });
 
   // --- saving videos ----------------------------------------------------
-  $("d-save").addEventListener("click", function () {
-    $("save-folder").value = state.settings.download_dir || "";
-    $("save-quality").textContent = state.tools.ffmpeg
+  function fillNaming(select) {
+    select.textContent = "";
+    Object.keys(state.naming).forEach(function (key) {
+      var o = el("option", null, state.naming[key].label + "  (" + state.naming[key].example + ")");
+      o.value = key;
+      select.appendChild(o);
+    });
+    select.value = state.settings.naming || "simple";
+  }
+
+  function prepareSavePanel(panel) {
+    var t = state.tools;
+    var hint = t.ffmpeg
       ? "ffmpeg found: videos are saved in the best quality."
       : "ffmpeg isn't installed, so videos are saved at the best quality that doesn't need it (often 720p). Install ffmpeg for full quality.";
-    if (!state.tools.deno) {
-      $("save-quality").textContent += " yt-dlp may also need Deno to download from YouTube. If saving fails, install it (see the README).";
-    }
-    $("save-panel").hidden = false;
-  });
+    if (!t.deno) hint += " yt-dlp may also need Deno to download from YouTube. If saving fails, install it (see the README).";
+    panel.querySelector(".quality").textContent = hint;
+    fillNaming(panel.querySelector(".naming"));
+    panel.querySelector("input[type=text]").value = state.settings.download_dir || "";
+    panel.hidden = false;
+  }
+
+  function startJob(job) {
+    state.job = job;
+    renderJob();
+    pollJob();
+  }
+
+  $("d-save").addEventListener("click", function () { prepareSavePanel($("save-panel")); });
   $("save-cancel").addEventListener("click", function () { $("save-panel").hidden = true; });
 
   $("save-start").addEventListener("click", function () {
@@ -298,29 +319,105 @@
     var b = $("save-start");
     busy(b, true, "Starting...");
     showError("d-error", null);
-    api("POST", "/api/settings", { download_dir: folder }).then(function (s) {
+    var naming = $("save-naming").value;
+    api("POST", "/api/settings", { download_dir: folder, naming: naming }).then(function (s) {
       state.settings = s;
-      return api("POST", "/api/playlists/" + state.playlist.id + "/download", { folder: folder });
+      return api("POST", "/api/playlists/" + state.playlist.id + "/download", { folder: folder, naming: naming });
     }).then(function (job) {
       $("save-panel").hidden = true;
-      state.job = job;
-      renderJob();
-      pollJob();
+      startJob(job);
     }).catch(function (err) { showError("d-error", err); }).then(function () { busy(b, false); });
   });
+
+  // --- saving any link ----------------------------------------------------
+  $("open-link").addEventListener("click", function () {
+    $("verify-panel").hidden = true;
+    showError("link-error", null);
+    prepareSavePanel($("link-panel"));
+    $("link-url").focus();
+  });
+  $("link-cancel").addEventListener("click", function () { $("link-panel").hidden = true; });
+
+  $("link-start").addEventListener("click", function () {
+    var folder = $("link-folder").value.trim();
+    var naming = $("link-naming").value;
+    var b = $("link-start");
+    busy(b, true, "Starting...");
+    showError("link-error", null);
+    api("POST", "/api/settings", { download_dir: folder, naming: naming }).then(function (s) {
+      state.settings = s;
+      return api("POST", "/api/save-link", { url: $("link-url").value, folder: folder, naming: naming });
+    }).then(function (job) {
+      $("link-panel").hidden = true;
+      $("link-url").value = "";
+      startJob(job);
+    }).catch(function (err) { showError("link-error", err); }).then(function () { busy(b, false); });
+  });
+
+  // --- checking the archive ---------------------------------------------
+  $("open-verify").addEventListener("click", function () {
+    $("link-panel").hidden = true;
+    showError("verify-error", null);
+    $("verify-folder").value = state.settings.download_dir || "";
+    $("verify-panel").hidden = false;
+  });
+  $("verify-cancel").addEventListener("click", function () { $("verify-panel").hidden = true; });
+
+  $("verify-start").addEventListener("click", function () {
+    var b = $("verify-start");
+    busy(b, true, "Starting...");
+    showError("verify-error", null);
+    api("POST", "/api/verify", { folder: $("verify-folder").value.trim() }).then(function (job) {
+      $("verify-panel").hidden = true;
+      startJob(job);
+    }).catch(function (err) { showError("verify-error", err); }).then(function () { busy(b, false); });
+  });
+
+  function running() { return !!(state.job && state.job.state === "running"); }
+
+  function renderVerify(j) {
+    var finished = j.state !== "running";
+    $("job-bar").style.width = (finished ? 100 : (j.total ? j.checked / j.total * 100 : 0)) + "%";
+    var list = $("job-failures");
+    list.textContent = "";
+    if (!finished) {
+      $("job-title").textContent = "Checking your archive";
+      $("job-text").textContent = "Checked " + j.checked + " of " + plural(j.total, "file") + (j.current ? ": " + j.current : "");
+      return;
+    }
+    var problems = j.damaged.length + j.missing.length;
+    $("job-title").textContent = j.state === "failed" ? "Check stopped" : problems ? "Found problems" : "All good";
+    var bits = [plural(j.ok, "file") + " fine"];
+    if (j.damaged.length) bits.push(j.damaged.length + " damaged");
+    if (j.missing.length) bits.push(j.missing.length + " missing");
+    $("job-text").textContent = bits.join(", ") + "." +
+      (problems ? " To get them back, delete the damaged files, then save their playlist or link again (or restore them from a backup)." : "");
+    j.damaged.slice(0, 50).forEach(function (f) { list.appendChild(el("li", null, "Damaged: " + f)); });
+    j.missing.slice(0, 50).forEach(function (f) { list.appendChild(el("li", null, "Missing: " + f)); });
+    if (problems > 100) list.appendChild(el("li", null, "...and more."));
+  }
 
   function renderJob() {
     var j = state.job;
     $("job-panel").hidden = false;
     var finished = j.state !== "running";
+    $("job-done-actions").hidden = !finished;
+    $("open-verify").disabled = !finished;
+    $("open-link").disabled = !finished || !state.tools.ytdlp.found;
+    if (state.playlist) $("d-save").disabled = !finished || state.playlist.counts.available === 0;
+    if (j.kind === "verify") return renderVerify(j);
     var handled = j.done + (finished ? j.skipped : 0) + j.failed.length;
     var pct = j.total ? (handled + (j.percent ? j.percent / 100 : 0)) / j.total * 100 : 0;
     $("job-bar").style.width = Math.min(100, finished ? 100 : pct) + "%";
     if (!finished) {
       $("job-title").textContent = "Saving videos";
-      $("job-text").textContent = j.current
-        ? "Saving " + (j.done + j.failed.length + 1) + " of " + j.total + ": " + j.current + (j.percent != null ? " (" + Math.round(j.percent) + "%)" : "")
-        : "Saved " + j.done + " of " + j.total + ". Checking the next video...";
+      if (!j.total) {
+        $("job-text").textContent = "Looking at the link. Channels with many videos can take a minute.";
+      } else {
+        $("job-text").textContent = j.current
+          ? "Saving " + (j.done + j.failed.length + 1) + " of " + j.total + ": " + j.current + (j.percent != null ? " (" + Math.round(j.percent) + "%)" : "")
+          : "Saved " + j.done + " of " + j.total + ". Checking the next video...";
+      }
     } else {
       $("job-title").textContent = j.state === "failed" ? "Saving stopped" : "Done";
       var bits = [plural(j.done, "video") + " saved"];
@@ -328,11 +425,9 @@
       if (j.failed.length) bits.push(j.failed.length + " couldn't be saved");
       $("job-text").textContent = bits.join(", ") + ".";
     }
-    $("job-done-actions").hidden = !finished;
     var list = $("job-failures");
     list.textContent = "";
     j.failed.slice(0, 20).forEach(function (f) { list.appendChild(el("li", null, f)); });
-    if (state.playlist) $("d-save").disabled = !finished;
   }
 
   function pollJob() {
@@ -347,7 +442,9 @@
   }
 
   $("job-open").addEventListener("click", function () {
-    api("POST", "/api/open-folder", { folder: state.job.folder }).catch(function (err) { showError("d-error", err); });
+    api("POST", "/api/open-folder", { folder: state.job.folder }).catch(function (err) {
+      $("job-text").textContent = err.message;
+    });
   });
   $("job-close").addEventListener("click", function () { $("job-panel").hidden = true; });
 
@@ -356,6 +453,7 @@
     return api("GET", "/api/state").then(function (s) {
       state.tools = s.tools;
       state.settings = s.settings;
+      state.naming = s.naming || {};
       $("version").textContent = "v" + s.version;
       renderTools();
       renderHome(s.playlists);
