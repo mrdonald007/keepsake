@@ -138,11 +138,15 @@
   }
 
   $("setup-start").addEventListener("click", function () {
+    var b = $("setup-start");
+    busy(b, true, "Starting...");
     api("POST", "/api/setup").then(function (j) {
+      busy(b, false);
       state.setup = j;
       renderSetup();
       pollSetup();
     }).catch(function (err) {
+      busy(b, false);
       $("setup-errors").textContent = "";
       $("setup-errors").appendChild(el("li", null, err.message));
     });

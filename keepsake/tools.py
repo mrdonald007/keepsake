@@ -39,6 +39,7 @@ NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WINDOWS else {}
 TOOLS_DIR = DATA_DIR / "tools"  # Keepsake's own copies of yt-dlp, ffmpeg and Deno
 EXE = ".exe" if IS_WINDOWS else ""
 JOBS = {}
+_setup_lock = threading.Lock()
 
 
 def tool_sources(system=None, machine=None):
@@ -92,15 +93,29 @@ def ytdlp_command():
     return [found] if found else None
 
 
+_version_cache = {}
+
+
 def ytdlp_version():
+    """yt-dlp's version. Remembered until the program file changes, because asking can take
+    several seconds (especially the first time on a Mac)."""
     cmd = ytdlp_command()
     if not cmd:
         return None
     try:
-        out = subprocess.run(cmd + ["--version"], capture_output=True, text=True, timeout=30, **NO_WINDOW)
-        return out.stdout.strip() or None
+        key = (tuple(cmd), os.path.getmtime(cmd[-1]))
+    except OSError:
+        key = (tuple(cmd), None)
+    if key in _version_cache:
+        return _version_cache[key]
+    try:
+        out = subprocess.run(cmd + ["--version"], capture_output=True, text=True, timeout=60, **NO_WINDOW)
+        version = out.stdout.strip() or None
     except (OSError, subprocess.SubprocessError):
-        return None
+        version = None
+    if version:
+        _version_cache[key] = version
+    return version
 
 
 def status():
@@ -194,15 +209,15 @@ def install(name, job):
 
 def start_setup():
     """Download whatever is missing of yt-dlp, ffmpeg and Deno, one after the other."""
-    for job in JOBS.values():
-        if job["state"] == "running":
-            return job
-    found = status()
-    todo = [n for n, key in (("yt-dlp", "ytdlp"), ("ffmpeg", "ffmpeg"), ("deno", "deno"))
-            if not (found[key]["found"] if key == "ytdlp" else found[key])]
-    job_id = uuid.uuid4().hex[:12]
-    job = JOBS[job_id] = {"id": job_id, "kind": "setup", "tools": todo, "done": [], "current": None,
-                          "percent": None, "mb": 0, "failed": [], "state": "running", "started": time.time()}
+    with _setup_lock:  # a second click while setting up joins the same setup
+        for job in JOBS.values():
+            if job["state"] == "running":
+                return job
+        todo = [name for name in ("yt-dlp", "ffmpeg", "deno")
+                if not (ytdlp_command() if name == "yt-dlp" else find(name))]
+        job_id = uuid.uuid4().hex[:12]
+        job = JOBS[job_id] = {"id": job_id, "kind": "setup", "tools": todo, "done": [], "current": None,
+                              "percent": None, "mb": 0, "failed": [], "state": "running", "started": time.time()}
 
     def run():
         for name in todo:
